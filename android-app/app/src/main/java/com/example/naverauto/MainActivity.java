@@ -21,6 +21,7 @@ import java.util.StringTokenizer;
  *
  *   ① 접근성 설정 열기        (누르기·입력·11+ 캡처에 필요)
  *   ② 화면 캡처 권한 허용     (Android 8.0~10 캡처에 필요, 11+ 는 선택)
+ *   ②-1 저장소 권한 허용     (Android 8.0~9 에서 갤러리 저장에 필요, 10+ 는 불필요)
  *   ③ 중계 설정               (서버 주소·API 키)
  *   ④ 중계 시작 / 중지
  */
@@ -28,12 +29,15 @@ public class MainActivity extends Activity {
 
     private static final int REQ_CAPTURE = 1001;
     private static final int REQ_NOTIFICATION = 1002;
+    private static final int REQ_STORAGE = 1003;
 
     private TextView statusAccessibility;
     private TextView statusCapture;
+    private TextView statusStorage;
     private TextView statusService;
     private TextView statusConfig;
     private Button serviceButton;
+    private Button storageButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,9 +46,11 @@ public class MainActivity extends Activity {
 
         statusAccessibility = findViewById(R.id.status_accessibility);
         statusCapture = findViewById(R.id.status_capture);
+        statusStorage = findViewById(R.id.status_storage);
         statusService = findViewById(R.id.status_service);
         statusConfig = findViewById(R.id.status_config);
         serviceButton = findViewById(R.id.btn_service);
+        storageButton = findViewById(R.id.btn_storage);
 
         findViewById(R.id.btn_accessibility).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -64,6 +70,12 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(MainActivity.this, RelaySettingsActivity.class));
             }
         });
+        storageButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                requestStoragePermission();
+            }
+        });
         serviceButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -78,6 +90,7 @@ public class MainActivity extends Activity {
                 : "Android 8.0~10 은 캡처를 위해 ②번 「화면 캡처 권한 허용」을 한 번 눌러 주세요."));
 
         requestNotificationPermission();
+        requestStoragePermissionIfNeeded();
     }
 
     @Override
@@ -105,6 +118,23 @@ public class MainActivity extends Activity {
                     : "○ 화면 캡처: 권한 없음 (②번을 눌러 허용)";
         }
         statusCapture.setText(captureText);
+
+        // 갤러리 저장에 필요한 저장소 권한은 Android 8.0~9 에서만 필요하다(10+ 는 MediaStore).
+        if (Build.VERSION.SDK_INT >= 29) {
+            statusStorage.setVisibility(View.GONE);
+            storageButton.setVisibility(View.GONE);
+        } else {
+            boolean storage = RelayGallery.hasLegacyWritePermission(this);
+            statusStorage.setVisibility(View.VISIBLE);
+            storageButton.setVisibility(View.VISIBLE);
+            statusStorage.setText(storage
+                    ? "● 갤러리 저장: 가능 (Pictures/" + RelayGallery.ALBUM + ")"
+                    : "○ 갤러리 저장: 저장소 권한 필요 (아래 ①-1 버튼)");
+            storageButton.setText(storage
+                    ? "②-1 저장소 권한: 허용됨"
+                    : "②-1 저장소 권한 허용 (갤러리 저장)");
+            storageButton.setEnabled(!storage);
+        }
 
         boolean service = RelayPollerService.isRunning();
         statusService.setText(service ? "● 중계 서비스: 실행 중" : "○ 중계 서비스: 멈춤");
@@ -210,5 +240,41 @@ public class MainActivity extends Activity {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATION);
         }
+    }
+
+    // ------------------------------------------------------------ 저장소 권한 (8.0~9)
+    private void requestStoragePermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT > 28) {
+            return;   // Android 10+ 는 MediaStore 를 쓰므로 권한이 필요 없다
+        }
+        if (!RelayGallery.hasLegacyWritePermission(this)) {
+            requestStoragePermission();
+        }
+    }
+
+    private void requestStoragePermission() {
+        if (Build.VERSION.SDK_INT > 28) {
+            Toast.makeText(this, "Android 10 이상은 권한 없이 갤러리에 저장됩니다.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
+        } catch (Exception e) {
+            Toast.makeText(this, "권한 요청 실패: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_STORAGE) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            Toast.makeText(this, granted
+                    ? "저장소 권한을 받았습니다. 캡처가 Pictures/" + RelayGallery.ALBUM + " 에 저장됩니다."
+                    : "저장소 권한이 없으면 캡처를 갤러리에 저장할 수 없습니다(서버 업로드는 됩니다).",
+                    Toast.LENGTH_LONG).show();
+        }
+        refreshStatus();
     }
 }

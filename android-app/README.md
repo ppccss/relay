@@ -45,4 +45,56 @@ APK 를 `naver-auto-relay-debug` 아티팩트로 올립니다.
 ## 지원하는 작업(action)
 
 `open_url`, `open_naver`, `launch_package`, `click_text`, `input_text`(= `set_text`),
-`scroll`, `wait`, `back`, `home`, `screenshot`, `dump`, `payload`, `batch`
+`paste_text`, `focus_text`, `tap`, `swipe`(= `drag`), `scroll`, `wait`, `back`, `home`,
+`screenshot`, `save_screenshot`, `clear_gallery`, `dump`, `payload`, `batch`
+
+### 아이콘 버튼 — `click_text` 는 contentDescription 도 찾는다
+
+유튜브 좋아요/구독, 인스타 하트/댓글, Chrome 닫기·파일 선택 같은 버튼은 `text` 가 비어 있고
+`contentDescription` 만 있습니다. `click_text` 는 둘 다 검색하고, `dump` 는 각 항목에
+`text`, `desc`(contentDescription), `label`(= text 또는 desc), `clickable`, `editable`,
+`scrollable`, `bounds` 를 돌려줍니다.
+
+```json
+{"action":"click_text","text":"좋아요"}            // 글자 또는 desc 로 찾아 클릭
+{"action":"click_text","desc":"좋아요"}            // desc 로만 찾기
+{"action":"dump"}                                  // 화면 요소 목록 → 좌표 확인
+```
+
+### 좌표 터치 — `tap` / `swipe`
+
+텍스트·desc 로도 특정할 수 없는 아이콘은 캡처·dump 로 좌표를 확인해 누릅니다.
+
+```json
+{"action":"tap","x":540,"y":960}                          // 픽셀 좌표
+{"action":"tap","x":900,"y":400,"normalized":true}       // 0~1000 정규화 좌표
+{"action":"tap","x":540,"y":960,"duration_ms":800}       // 길게 누르기
+{"action":"swipe","x1":540,"y1":1500,"x2":540,"y2":500,"duration_ms":350}
+```
+
+결과에는 실제로 누른 픽셀(`tapped`), 화면 크기(`screen`)가 함께 돌아옵니다.
+
+### 입력 — `input_text` / `paste_text`
+
+Chrome 웹폼(`form.naver.com`)·인스타/유튜브 댓글창은 `ACTION_SET_TEXT` 가 true 를 돌려주고도
+글자가 안 들어가는 경우가 있어, `input_text` 는 넣은 글자를 되읽어 확인하고 안 들어갔으면
+클립보드 + `ACTION_PASTE` 로 다시 시도합니다.
+
+```json
+{"action":"input_text","text":"안녕하세요","hint":"댓글"}          // 자동(SET_TEXT → 붙여넣기)
+{"action":"input_text","text":"안녕하세요","paste":true}          // 처음부터 붙여넣기
+{"action":"paste_text","text":"안녕하세요","hint":"댓글"}         // 붙여넣기만
+{"action":"focus_text","hint":"댓글"}                            // 포커스만
+```
+
+### 갤러리 저장 — `screenshot` + `save_gallery` / `save_screenshot`
+
+캡처는 기존처럼 서버에 업로드되고, `save_gallery` 를 주면 폰 갤러리 `Pictures/NaverAuto` 에도
+한 부 저장합니다(Android 10+ MediaStore, 8.0~9 는 공용 폴더 + MediaScanner, 권한 필요).
+결과에 `saved_gallery_path`(예: `Pictures/NaverAuto/NaverAuto_20261203_201730_123.jpg`)가 들어갑니다.
+
+```json
+{"action":"screenshot","save_gallery":true}
+{"action":"save_screenshot"}
+{"action":"clear_gallery"}          // Pictures/NaverAuto 안의 이전 캡처 삭제 (removed 개수 반환)
+```

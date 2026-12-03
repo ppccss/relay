@@ -11,8 +11,8 @@ android {
         // Android 8.0 Oreo 부터 지원 — 8.0~10 은 MediaProjection, 11 이상은 takeScreenshot 로 캡처
         minSdk 26
         targetSdk 33
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
     }
 
     buildTypes {

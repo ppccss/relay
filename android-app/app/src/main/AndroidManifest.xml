@@ -13,6 +13,11 @@
     <!-- 상태 알림 표시 (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Android 8.0~9: 캡처를 Pictures/NaverAuto(공용 갤러리)에 저장할 때 필요.
+         Android 10+ 는 MediaStore 를 쓰므로 권한이 필요 없습니다. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
     <!-- (선택) 재부팅 후 자동 시작 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

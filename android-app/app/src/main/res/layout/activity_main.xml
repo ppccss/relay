@@ -50,6 +50,14 @@
             android:text="○ 화면 캡처" />
 
         <TextView
+            android:id="@+id/status_storage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="14sp"
+            android:text="○ 갤러리 저장" />
+
+        <TextView
             android:id="@+id/status_service"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -78,6 +86,13 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="② 화면 캡처 권한 허용" />
+
+        <Button
+            android:id="@+id/btn_storage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="②-1 저장소 권한 허용 (갤러리 저장)" />
 
         <Button
             android:id="@+id/btn_settings"

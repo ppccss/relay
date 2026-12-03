@@ -2,6 +2,9 @@ package com.example.naverauto;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Path;
@@ -10,6 +13,8 @@ import android.hardware.HardwareBuffer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -118,6 +123,20 @@ public class AutoService extends AccessibilityService {
 
     /** 화면에서 글자로 노드를 찾는다(정확/부분 일치). */
     public java.util.List<AccessibilityNodeInfo> relayFindNodes(String text, boolean exact) {
+        return relayFindNodes(text, exact, true, true);
+    }
+
+    /** 화면에서 contentDescription(아이콘 버튼 설명)으로만 노드를 찾는다. */
+    public java.util.List<AccessibilityNodeInfo> relayFindNodesByDesc(String desc, boolean exact) {
+        return relayFindNodes(desc, exact, false, true);
+    }
+
+    /**
+     * text(보이는 글자)와 contentDescription 중 어느 것을 볼지 정해서 노드를 찾는다.
+     * 유튜브·인스타·Chrome 의 아이콘 버튼은 text 가 비어 있고 contentDescription 만 있다.
+     */
+    private java.util.List<AccessibilityNodeInfo> relayFindNodes(
+            String text, boolean exact, boolean matchText, boolean matchDesc) {
         java.util.List<AccessibilityNodeInfo> out = new java.util.ArrayList<AccessibilityNodeInfo>();
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) {
@@ -132,8 +151,8 @@ public class AutoService extends AccessibilityService {
                 continue;
             }
             if (node.isVisibleToUser()
-                    && (relayMatch(node.getText(), text, exact)
-                    || relayMatch(node.getContentDescription(), text, exact))) {
+                    && ((matchText && relayMatch(node.getText(), text, exact))
+                    || (matchDesc && relayMatch(node.getContentDescription(), text, exact)))) {
                 out.add(node);
             }
             for (int i = 0; i < node.getChildCount(); i++) {
@@ -175,6 +194,21 @@ public class AutoService extends AccessibilityService {
         long deadline = System.currentTimeMillis() + Math.max(1000, timeoutMs);
         do {
             java.util.List<AccessibilityNodeInfo> found = relayFindNodes(text, exact);
+            if (found.size() > Math.max(0, index)) {
+                if (relayTryClickNode(found.get(Math.max(0, index)))) {
+                    return true;
+                }
+            }
+            relaySleep(400);
+        } while (System.currentTimeMillis() < deadline);
+        return false;
+    }
+
+    /** contentDescription 으로 찾아서 누른다(좋아요·구독·댓글·닫기·파일 선택 같은 아이콘 버튼). */
+    public boolean relayClickDesc(String desc, boolean exact, int index, int timeoutMs) {
+        long deadline = System.currentTimeMillis() + Math.max(1000, timeoutMs);
+        do {
+            java.util.List<AccessibilityNodeInfo> found = relayFindNodesByDesc(desc, exact);
             if (found.size() > Math.max(0, index)) {
                 if (relayTryClickNode(found.get(Math.max(0, index)))) {
                     return true;
@@ -233,19 +267,170 @@ public class AutoService extends AccessibilityService {
         do {
             AccessibilityNodeInfo node = relayFindEditable(hint);
             if (node != null) {
+                if (relaySetTextOnNode(node, text, hint)) {
+                    return true;
+                }
+            }
+            relaySleep(400);
+        } while (System.currentTimeMillis() < deadline);
+        return false;
+    }
+
+    /** 노드 하나에 ACTION_SET_TEXT. 들어간 글자를 되읽어 확인한다(안 들어가면 false). */
+    private boolean relaySetTextOnNode(AccessibilityNodeInfo node, String text, String hint) {
+        if (node == null) {
+            return false;
+        }
+        String wanted = text == null ? "" : text;
+        try {
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            Bundle args = new Bundle();
+            args.putCharSequence(
+                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, wanted);
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                return false;
+            }
+        } catch (Exception e) {
+            return false;
+        }
+        // 웹폼(Chrome)은 ACTION_SET_TEXT 가 true 를 돌려주고도 글자가 안 들어가는 경우가 있다.
+        // 짧게 기다렸다가 실제로 들어갔는지 확인한다(같은 입력창을 다시 찾아 본다).
+        relaySleep(180);
+        if (wanted.isEmpty()) {
+            return true;
+        }
+        AccessibilityNodeInfo check = relayFindEditable(hint);
+        if (check == null) {
+            check = node;
+        }
+        CharSequence got;
+        try {
+            got = check.getText();
+        } catch (Exception e) {
+            got = null;
+        }
+        if (got == null) {
+            return true;   // 비밀번호 칸 등은 글자를 감춘다
+        }
+        String actual = got.toString();
+        if (actual.trim().isEmpty()) {
+            return false;  // 안 들어갔음 → 붙여넣기 폴백
+        }
+        return actual.contains(wanted) || wanted.contains(actual);
+    }
+
+    // -------------------------------------------------- 클립보드 붙여넣기
+    /** 클립보드에 글자를 넣는다(메인 스레드에서 실행하고 최대 1.5초 기다린다). */
+    private boolean relaySetClipboard(final String text) {
+        final boolean[] done = new boolean[1];
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        Runnable job = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("relay", text == null ? "" : text));
+                        done[0] = true;
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    latch.countDown();
+                }
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            job.run();
+        } else {
+            new Handler(Looper.getMainLooper()).post(job);
+            try {
+                latch.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return done[0];
+    }
+
+    /**
+     * 클립보드 + ACTION_PASTE 로 입력한다.
+     * Chrome 웹폼·인스타/유튜브 댓글창처럼 ACTION_SET_TEXT 가 안 먹는 입력창용.
+     */
+    public boolean relayPasteText(String text, String hint, int timeoutMs) {
+        String value = text == null ? "" : text;
+        if (value.isEmpty()) {
+            return relaySetText(value, hint, timeoutMs);
+        }
+        long deadline = System.currentTimeMillis() + Math.max(1000, timeoutMs);
+        do {
+            AccessibilityNodeInfo node = relayFindEditable(hint);
+            if (node != null && relaySetClipboard(value)) {
                 try {
                     node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-                    Bundle args = new Bundle();
-                    args.putCharSequence(
-                            AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                            text == null ? "" : text);
-                    if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                    // 칸에 이미 글자가 있으면 지우고 붙여넣는다.
+                    CharSequence existing = node.getText();
+                    if (existing != null && existing.length() > 0) {
+                        Bundle clear = new Bundle();
+                        clear.putCharSequence(
+                                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "");
+                        node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clear);
+                        relaySleep(120);
+                    }
+                    if (node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
+                        relaySleep(200);
                         return true;
                     }
                 } catch (Exception ignored) {
                 }
             }
-            relaySleep(400);
+            relaySleep(450);
+        } while (System.currentTimeMillis() < deadline);
+        return false;
+    }
+
+    /**
+     * 입력 — 먼저 ACTION_SET_TEXT, 안 들어가면(또는 mode 가 paste 면 바로) 클립보드 붙여넣기.
+     * mode: "auto"(기본) / "paste"(붙여넣기만) / "set"(SET_TEXT 만)
+     */
+    public boolean relayInputText(String text, String hint, String mode, int timeoutMs) {
+        String how = mode == null ? "auto" : mode.trim().toLowerCase();
+        if ("paste".equals(how) || "clipboard".equals(how)) {
+            return relayPasteText(text, hint, timeoutMs);
+        }
+        if ("set".equals(how) || "set_text".equals(how)) {
+            return relaySetText(text, hint, timeoutMs);
+        }
+        // auto: 입력창이 나타날 때까지 기다리며 SET_TEXT 를 한 번씩 시도하고,
+        // 한 번이라도 "보냈는데 안 들어갔으면" 바로 붙여넣기로 넘어간다(10초씩 서지 않게).
+        int budget = Math.max(1500, timeoutMs);
+        long deadline = System.currentTimeMillis() + budget;
+        do {
+            AccessibilityNodeInfo node = relayFindEditable(hint);
+            if (node != null) {
+                if (relaySetTextOnNode(node, text, hint)) {
+                    return true;
+                }
+                return relayPasteText(text, hint, Math.min(budget, 6000));
+            }
+            relaySleep(300);
+        } while (System.currentTimeMillis() < deadline);
+        return relayPasteText(text, hint, Math.min(budget, 4000));
+    }
+
+    /** 입력창 하나에 포커스만 준다(붙여넣기 전에 쓸 수 있게). */
+    public boolean relayFocusEditable(String hint, int timeoutMs) {
+        long deadline = System.currentTimeMillis() + Math.max(800, timeoutMs);
+        do {
+            AccessibilityNodeInfo node = relayFindEditable(hint);
+            if (node != null) {
+                try {
+                    if (node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
+                        return true;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            relaySleep(350);
         } while (System.currentTimeMillis() < deadline);
         return false;
     }
@@ -299,11 +484,17 @@ public class AutoService extends AccessibilityService {
 
     /** 한 점 누르기. */
     public boolean relayTap(float x, float y) {
+        return relayTap(x, y, 60);
+    }
+
+    /** 한 점 누르기 — durationMs 를 길게 주면 길게 누르기(long press). */
+    public boolean relayTap(float x, float y, long durationMs) {
         try {
             Path path = new Path();
             path.moveTo(x, y);
+            long duration = Math.max(20, Math.min(durationMs, 30000));
             GestureDescription.StrokeDescription stroke =
-                    new GestureDescription.StrokeDescription(path, 0, 60);
+                    new GestureDescription.StrokeDescription(path, 0, duration);
             GestureDescription.Builder builder = new GestureDescription.Builder();
             builder.addStroke(stroke);
             return dispatchGesture(builder.build(), null, null);
@@ -459,17 +650,22 @@ public class AutoService extends AccessibilityService {
                 continue;
             }
             if (node.isVisibleToUser()) {
-                CharSequence text = node.getText();
-                if (text == null || text.toString().trim().isEmpty()) {
-                    text = node.getContentDescription();
-                }
-                if (text != null && !text.toString().trim().isEmpty()) {
+                CharSequence rawText = node.getText();
+                CharSequence rawDesc = node.getContentDescription();
+                String textValue = rawText == null ? "" : rawText.toString().trim();
+                String descValue = rawDesc == null ? "" : rawDesc.toString().trim();
+                if (!textValue.isEmpty() || !descValue.isEmpty()) {
                     Rect bounds = new Rect();
                     node.getBoundsInScreen(bounds);
                     try {
                         JSONObject item = new JSONObject();
-                        item.put("text", text.toString().trim());
+                        // text 와 desc(contentDescription) 를 따로 준다 — 아이콘 버튼은 text 가 비고 desc 만 있다.
+                        item.put("text", textValue);
+                        item.put("desc", descValue);
+                        item.put("label", textValue.isEmpty() ? descValue : textValue);
                         item.put("clickable", node.isClickable());
+                        item.put("editable", node.isEditable());
+                        item.put("scrollable", node.isScrollable());
                         item.put("bounds", bounds.left + "," + bounds.top + ","
                                 + bounds.right + "," + bounds.bottom);
                         arr.put(item);
