@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  접근성 서비스 설정 (API 26 / Android 8.0 호환)
+  · canRetrieveWindowContent : 화면의 글자·버튼을 읽기
+  · canPerformGestures       : 대신 눌러 주기
+  · canTakeScreenshot        : Android 11+ 에서 화면 캡처 (8~10 에서는 MediaProjection 사용)
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewClicked|typeViewScrolled"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
+    android:description="@string/accessibility_description"
+    android:notificationTimeout="100"
+    android:settingsActivity="com.example.naverauto.MainActivity" />

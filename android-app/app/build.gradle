@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.example.naverauto'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.example.naverauto"
+        // Android 8.0 Oreo 부터 지원 — 8.0~10 은 MediaProjection, 11 이상은 takeScreenshot 로 캡처
+        minSdk 26
+        targetSdk 33
+        versionCode 1
+        versionName "1.0"
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            // 디버그 키로 서명해도 되는 개인용 앱이라 별도 keystore 를 두지 않습니다.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+// 추가 라이브러리 없음 — org.json / HttpURLConnection 은 안드로이드 기본 포함입니다.
