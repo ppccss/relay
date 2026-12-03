@@ -158,15 +158,16 @@ public class RelaySettingsActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                final String message;
+                String temp;
                 try {
                     JSONObject health = new RelayClient(base, key).health();
-                    message = health != null && health.optBoolean("ok", false)
+                    temp = health != null && health.optBoolean("ok", false)
                             ? "연결 성공 (v" + health.optString("version", "?") + ")"
                             : "서버 응답이 이상합니다.";
                 } catch (Exception e) {
-                    message = "연결 실패: " + e.getMessage();
+                    temp = "연결 실패: " + e.getMessage();
                 }
+                final String message = temp;
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {

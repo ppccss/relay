@@ -131,7 +131,11 @@ public class RelayClient {
         if (r.status >= 400) {
             throw new IOException("HTTP " + r.status + ": " + detail(r));
         }
-        return new JSONObject(new String(r.body, UTF8));
+        try {
+            return new JSONObject(new String(r.body, UTF8));
+        } catch (Exception e) {
+            throw new IOException("응답을 JSON 으로 읽을 수 없습니다: " + e.getMessage());
+        }
     }
 
     private String detail(HttpResult r) {
